@@ -574,6 +574,12 @@ public class OAuth42Client {
         case 401, 403:
             // Check if MFA is required
             let decoder = JSONDecoder()
+            if httpResponse.statusCode == 403,
+                let enrollment = try? decoder.decode(MFAEnrollmentRequiredResponse.self, from: data),
+                enrollment.requiresEnrollment
+            {
+                throw OAuth42Error.mfaEnrollmentRequired
+            }
             // NOTE: Don't use .convertFromSnakeCase - error models have explicit CodingKeys
 
             // Try to decode as MFA error

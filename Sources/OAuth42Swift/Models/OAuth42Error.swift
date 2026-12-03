@@ -17,6 +17,7 @@ public enum OAuth42Error: Error, LocalizedError {
     case invalidState
     case userCancelled
     case mfaRequired(String)
+    case mfaEnrollmentRequired
     case invalidCredentials(String)
     case loginFailed(String)
 
@@ -52,6 +53,8 @@ public enum OAuth42Error: Error, LocalizedError {
             return "User cancelled authentication"
         case .mfaRequired(let message):
             return "MFA code required: \(message)"
+        case .mfaEnrollmentRequired:
+            return "Set up multi-factor authentication before signing in."
         case .invalidCredentials(let message):
             return "Invalid credentials: \(message)"
         case .loginFailed(let message):

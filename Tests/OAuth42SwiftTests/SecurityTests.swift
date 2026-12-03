@@ -265,6 +265,61 @@ final class SecurityTests: XCTestCase {
         await assertRejected { _ = try await self.client().fetchUserInfo() }
     }
 
+    func testPasswordAuthenticationChallengesForMFAAndAcceptsTheVerifiedRetry() async throws {
+        SecurityURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.path, "/auth/login")
+            XCTAssertEqual(request.httpMethod, "POST")
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.body(request)) as? [String: Any])
+            XCTAssertEqual(body["email"] as? String, "reviewer@example.test")
+            switch body["mfa_code"] as? String {
+            case nil:
+                return self.response(request, Data(
+                    #"{"error":"invalid_request","error_description":"MFA required","requires_mfa":true,"mfa_methods":["totp"]}"#.utf8
+                ), status: 403)
+            case "123456":
+                let login = LoginResponse(accessToken: "fixture-access", refreshToken: nil,
+                    expiresIn: 3600, user: UserInfo(id: "fixture-user", email: "reviewer@example.test"))
+                return self.response(request, try JSONEncoder().encode(login))
+            default:
+                return self.response(request, Data(
+                    #"{"error":"invalid_grant","error_description":"Invalid MFA code"}"#.utf8
+                ), status: 401)
+            }
+        }
+        let client = client()
+        do {
+            _ = try await client.authenticateWithPassword(email: "reviewer@example.test", password: "fixture")
+            XCTFail("Expected the client to prompt for an MFA code")
+        } catch OAuth42Error.mfaRequired(let message) {
+            XCTAssertEqual(message, "MFA required")
+        }
+        XCTAssertNil(try store.retrieveTokens())
+
+        do {
+            _ = try await client.authenticateWithPassword(email: "reviewer@example.test", password: "fixture", mfaCode: "000000")
+            XCTFail("Expected an invalid MFA code to be rejected")
+        } catch OAuth42Error.invalidCredentials(let message) {
+            XCTAssertEqual(message, "Invalid MFA code")
+        }
+        XCTAssertNil(try store.retrieveTokens())
+
+        _ = try await client.authenticateWithPassword(email: "reviewer@example.test", password: "fixture", mfaCode: "123456")
+        XCTAssertEqual(try store.retrieveTokens()?.accessToken, "fixture-access")
+    }
+
+    func testPasswordAuthenticationDoesNotTreatEnrollmentAsACodeChallenge() async throws {
+        SecurityURLProtocol.handler = { request in
+            self.response(request, Data(
+                #"{"error":"invalid_request","error_description":"MFA required: enrollment","requires_enrollment":true,"enrollment_token":"fixture-enrollment"}"#.utf8
+            ), status: 403)
+        }
+        do {
+            _ = try await client().authenticateWithPassword(email: "reviewer@example.test", password: "fixture")
+            XCTFail("Expected enrollment to remain required")
+        } catch OAuth42Error.mfaEnrollmentRequired {}
+        XCTAssertNil(try store.retrieveTokens())
+    }
+
     func testPasswordAuthenticationDoesNotWriteSecretsToStdout() async throws {
         let login = LoginResponse(
             accessToken: "private-access-sentinel", refreshToken: "private-refresh-sentinel",
