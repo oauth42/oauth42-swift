@@ -223,6 +223,55 @@ final class SecurityTests: XCTestCase {
         XCTAssertEqual(try store.retrieveTokens()?.idToken, result.idToken)
     }
 
+    func testRefreshRejectionDependsOnGrantStatusAndError() async throws {
+        let config = try configuration()
+        let cases: [(grant: String?, status: Int, error: String, rejected: Bool)] = [
+            ("auth_login", 400, "invalid_grant", true),
+            ("auth_login", 401, "access_denied", true),
+            ("auth_login", 503, "invalid_grant", false),
+            ("auth_login", 401, "invalid_client", false),
+            (nil, 400, "invalid_grant", true),
+            (nil, 401, "access_denied", false),
+            (nil, 400, "invalid_client", false),
+            (nil, 503, "temporarily_unavailable", false),
+        ]
+        for item in cases {
+            var original = try JSONDecoder().decode(TokenResponse.self, from: tokens)
+            original.refreshGrant = item.grant
+            try store.saveTokens(original)
+            SecurityURLProtocol.handler = { request in
+                if request.url!.path.contains("well-known") { return self.response(request, config) }
+                XCTAssertEqual(request.url?.path, item.grant == nil ? "/token" : "/auth/refresh")
+                let data = try JSONSerialization.data(withJSONObject: ["error": item.error])
+                return self.response(request, data, status: item.status)
+            }
+            do {
+                _ = try await client().refreshTokens()
+                XCTFail("Unexpected refresh success for \(item)")
+            } catch OAuth42Error.refreshTokenRejected {
+                XCTAssertTrue(item.rejected, "\(item)")
+            } catch OAuth42Error.invalidResponse, OAuth42Error.tokenExchangeFailed {
+                XCTAssertFalse(item.rejected, "\(item)")
+            }
+            XCTAssertEqual(try store.retrieveTokens()?.refreshToken, original.refreshToken)
+        }
+    }
+
+    func testAuthorizationCodeRejectionIsNotARefreshFailure() async throws {
+        let config = try configuration()
+        SecurityURLProtocol.handler = { request in
+            if request.url!.path.contains("well-known") { return self.response(request, config) }
+            return self.response(request, Data(#"{"error":"invalid_grant"}"#.utf8), status: 400)
+        }
+        let c = client()
+        _ = try await c.buildAuthorizationURL(state: "expected")
+        do {
+            _ = try await c.exchangeCodeForTokens(code: "expired", state: "expected")
+            XCTFail("Expected the expired authorization code to fail")
+        } catch OAuth42Error.tokenExchangeFailed {}
+        XCTAssertNil(try store.retrieveTokens())
+    }
+
     func testRefreshRetainsOmittedCredentialsAndRejectsSubjectChange() async throws {
         let fixture = try SignedIDTokenFixture()
         let original = TokenResponse(
