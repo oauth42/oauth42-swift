@@ -456,7 +456,15 @@ public class OAuth42Client {
             request.httpMethod = "POST"
             request.setValue("Bearer \(refreshTokenValue)", forHTTPHeaderField: "Authorization")
             let (data, response) = try await send(request, tokenEndpoint: true)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            guard let http = response as? HTTPURLResponse else {
+                throw OAuth42Error.invalidResponse("Password session refresh failed")
+            }
+            if http.statusCode != 200 {
+                let error = try? JSONDecoder().decode(OAuth2ErrorResponse.self, from: data)
+                if (http.statusCode == 400 && error?.error == "invalid_grant")
+                    || (http.statusCode == 401 && error?.error == "access_denied") {
+                    throw OAuth42Error.refreshTokenRejected
+                }
                 throw OAuth42Error.invalidResponse("Password session refresh failed")
             }
             var tokens = try JSONDecoder().decode(TokenResponse.self, from: data)
@@ -574,6 +582,12 @@ public class OAuth42Client {
         case 401, 403:
             // Check if MFA is required
             let decoder = JSONDecoder()
+            if httpResponse.statusCode == 403,
+                let enrollment = try? decoder.decode(MFAEnrollmentRequiredResponse.self, from: data),
+                enrollment.requiresEnrollment
+            {
+                throw OAuth42Error.mfaEnrollmentRequired
+            }
             // NOTE: Don't use .convertFromSnakeCase - error models have explicit CodingKeys
 
             // Try to decode as MFA error
@@ -940,6 +954,10 @@ public class OAuth42Client {
         // Check for error response
         if httpResponse.statusCode != 200 {
             if let errorResponse = try? JSONDecoder().decode(OAuth2ErrorResponse.self, from: data) {
+                if parameters["grant_type"] == "refresh_token", httpResponse.statusCode == 400,
+                   errorResponse.error == "invalid_grant" {
+                    throw OAuth42Error.refreshTokenRejected
+                }
                 throw OAuth42Error.tokenExchangeFailed(
                     "\(errorResponse.error): \(errorResponse.errorDescription ?? "Unknown error")")
             }

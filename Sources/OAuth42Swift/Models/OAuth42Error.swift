@@ -11,12 +11,14 @@ public enum OAuth42Error: Error, LocalizedError {
     case hostedSocialAuthFailed(String)
     case tokenExchangeFailed(String)
     case refreshFailed(String)
+    case refreshTokenRejected
     case missingRefreshToken
     case keychainError(String)
     case pkceGenerationFailed
     case invalidState
     case userCancelled
     case mfaRequired(String)
+    case mfaEnrollmentRequired
     case invalidCredentials(String)
     case loginFailed(String)
 
@@ -40,6 +42,8 @@ public enum OAuth42Error: Error, LocalizedError {
             return "Token exchange failed: \(message)"
         case .refreshFailed(let message):
             return "Token refresh failed: \(message)"
+        case .refreshTokenRejected:
+            return "Your session has expired. Sign in again."
         case .missingRefreshToken:
             return "No refresh token available"
         case .keychainError(let message):
@@ -52,6 +56,8 @@ public enum OAuth42Error: Error, LocalizedError {
             return "User cancelled authentication"
         case .mfaRequired(let message):
             return "MFA code required: \(message)"
+        case .mfaEnrollmentRequired:
+            return "Set up multi-factor authentication before signing in."
         case .invalidCredentials(let message):
             return "Invalid credentials: \(message)"
         case .loginFailed(let message):

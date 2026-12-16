@@ -286,6 +286,9 @@ do {
         password: "user_password"
     )
     // Success - MFA not enabled
+} catch OAuth42Error.mfaEnrollmentRequired {
+    // Open the trusted sign-in page for setup, then retry sign-in with the same account.
+    showEnrollmentInstructions()
 } catch OAuth42Error.mfaRequired {
     // MFA is enabled, prompt user for code and retry
     let mfaCode = promptUserForMFACode() // Your UI code
@@ -601,12 +604,14 @@ Available error types:
 - `authorizationFailed(_:)` - Authorization error
 - `tokenExchangeFailed(_:)` - Token exchange error
 - `refreshFailed(_:)` - Token refresh error
+- `refreshTokenRejected` - The server rejected this session's refresh token. Ask the user to sign in again. Temporary failures leave the stored session available for retry.
 - `missingRefreshToken` - No refresh token available
 - `keychainError(_:)` - Keychain storage error
 - `pkceGenerationFailed` - PKCE generation error
 - `invalidState` - State mismatch (CSRF protection)
 - `userCancelled` - User cancelled authentication
 - `mfaRequired(_:)` - MFA code is required (password flow)
+- `mfaEnrollmentRequired` - The user must enroll a verification method before retrying password sign-in. The SDK does not forward the enrollment token to the app.
 - `invalidCredentials(_:)` - Invalid username/password or MFA code
 - `loginFailed(_:)` - Password authentication failed
 
